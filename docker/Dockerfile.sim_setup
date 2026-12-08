@@ -1,41 +1,61 @@
-FROM osrf/ros:jazzy-desktop AS base
+ARG BASE_IMAGE=ros:jazzy-ros-base
 
+# ==== manifests: Copies only package.xml files , so editing source doesn't rerun rosdep ====
+FROM ${BASE_IMAGE} AS manifests
+COPY src /tmp/src
+RUN mkdir -p /tmp/m/core /tmp/m/sim /tmp/src/custom_tb3 && cd /tmp/src && \
+    find ROBOTIS_tb3/turtlebot3 ROBOTIS_tb3/turtlebot3_msgs custom_tb3 -name package.xml -exec cp --parents {} /tmp/m/core \; && \
+    find ROBOTIS_tb3/turtlebot3_simulations -name package.xml -exec cp --parents {} /tmp/m/sim \;
+
+# ==== base: Everything that sim and robot share ====
+FROM ${BASE_IMAGE} AS base
 ENV DEBIAN_FRONTEND=noninteractive
 ENV COLCON_WS=/root/turtlebot3_ws
-ENV ROS_SOURCE=/opt/ros/${ROS_DISTRO}/setup.bash
+ENV ROS_DOMAIN_ID=30
+ENV TURTLEBOT3_MODEL=waffle_pi
 ENV TZ=America/New_York
 
 RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
-    apt-utils build-essential cmake ninja-build pkg-config autoconf libtool \
-    gfortran git unzip wget python3-pip python3-argcomplete python3-yaml \
-    python3-ply python3-jinja2 pybind11-dev libboost-all-dev libtbb-dev \
-    libjpeg-dev libpng-dev libtiff-dev libvtk9-dev libgtk-3-dev \
-    libatlas-base-dev libparmetis-dev opencl-headers ocl-icd-opencl-dev \
-    qtbase5-dev udev libudev-dev libgnutls28-dev openssl libglib2.0-dev \
-    libgstreamer-plugins-base1.0-dev net-tools iproute2 iputils-ping nano \
-    xterm mesa-utils && \
-    rm -rf /var/lib/apt/lists/*
+    nano \
+    iproute2 \
+    iputils-ping \
+    net-tools \
+    && rm -rf /var/lib/apt/lists/*
 
-RUN mkdir -p ${COLCON_WS}/src
-
-FROM base AS manifests
-COPY src /tmp/src
-RUN mkdir -p /tmp/manifests /tmp/src/custom_tb3 && cd /tmp/src && \
-    find ROBOTIS_tb3 custom_tb3 -name package.xml -exec cp --parents {} /tmp/manifests \;
-
-FROM base
-COPY --from=manifests /tmp/manifests /tmp/rosdep_src
+COPY --from=manifests /tmp/m/core /tmp/rosdep/core
 RUN apt-get update && rosdep update --rosdistro ${ROS_DISTRO} && \
-    rosdep install --from-paths /tmp/rosdep_src --ignore-src -y --rosdistro ${ROS_DISTRO} && \
-    rm -rf /var/lib/apt/lists/* /tmp/rosdep_src
+    rosdep install --from-paths /tmp/rosdep/core --ignore-src -y --rosdistro ${ROS_DISTRO} --skip-keys "rviz2" && \
+    rm -rf /var/lib/apt/lists/* /tmp/rosdep
 
 WORKDIR ${COLCON_WS}
-RUN echo "source ${ROS_SOURCE}" >> /root/.bashrc && \
-    echo "[ -f ${COLCON_WS}/install/setup.bash ] && source ${COLCON_WS}/install/setup.bash" >> /root/.bashrc && \
-    echo "export ROS_DOMAIN_ID=30" >> /root/.bashrc && \
-    echo "export TURTLEBOT3_MODEL=waffle_pi" >> /root/.bashrc
+RUN echo "source /opt/ros/${ROS_DISTRO}/setup.bash" >> /root/.bashrc && \
+    echo "[ -f ${COLCON_WS}/install/setup.bash ] && source ${COLCON_WS}/install/setup.bash" >> /root/.bashrc
 
-CMD ["bash"]
+# ==== sim: Dev machine only. Gazebo Harmonic + Rviz w/ GPU ====
+FROM base AS sim
+ENV NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics,display
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ros-${ROS_DISTRO}-desktop \
+    ros-${ROS_DISTRO}-ros-gz \
+    mesa-utils \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=manifests /tmp/m/core /tmp/rosdep/core
+COPY --from=manifests /tmp/m/sim /tmp/rosdep/sim
+RUN apt-get update && \
+    rosdep install --from-paths /tmp/rosdep/core /tmp/rosdep/sim --ignore-src -y --rosdistro ${ROS_DISTRO} && \
+    rm -rf /var/lib/apt/lists/* /tmp/rosdep
+
+# ====  robot: On the Turtlebot, headless. No Gazebo + Rviz ====
+FROM base AS robot
+
+ENV LDS_MODEL=LDS-02
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ros-${ROS_DISTRO}-ld08-driver \
+    ros-${ROS_DISTRO}-coin-d4-driver \
+    && rm -rf /var/lib/apt/lists/*

@@ -1,0 +1,80 @@
+name: tb3
+
+services:
+  sim:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.sim_setup
+      target: sim
+
+    image: tb3:sim
+    platform: linux/amd64
+    network_mode: host
+    ipc: host
+    stdin_open: true
+    tty: true
+
+    environment:
+      TURTLEBOT3_MODEL: waffle_pi
+      ROS_DOMAIN_ID: "30"
+      DISPLAY: ${DISPLAY}
+      QT_X!!_NO_MITSHM: "1"
+      __NV_PRIME_RENDER_OFFLOAD: "1"
+      __GLX_VENDOR_LIBRARY_NAME: nvidia
+
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+      - ../src/ROBOTIS_tb3:/root/turtlebot3_ws/src/ROBOTIS_tb3
+      - ../src/custom_TB3:/root/turtlebot3_ws/src/custom_tb3
+      - ${MAPS_DIR:-../maps}:/root/maps
+      - sim_build:/root/turtlebot3_ws/build
+      - sim_install:/root/turtlebot3_ws/install
+      - sim_log:/root/turtlebot3_ws/log
+
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  robot:
+    profiles: [robot]
+    
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.sim_setup
+      target: robot
+
+    image: tb3:robot
+    platform: linux/arm64
+    network_mode: host
+    ipc: host
+    stdin_open: true
+    tty: true
+
+    environment:
+      TURTLEBOT3_MODEL: waffle_pi
+      ROS_DOMAIN_ID: "30"
+      LDS_MODEL: ${LDS_MODEL:-LDS-02}
+
+    devices:
+      - /dev/ttyACM0:/dev/ttyACM0 # OpenCR board
+      - /dev/ttyUSB0:/dev/ttyUSB0 # LiDAR
+
+    volumes:
+      - ../src/ROBOTIS_tb3:/root/turtlebot3_ws/src/ROBOTIS_tb3
+      - ../src/custom_tb3:/root/turtlebot3_ws/custom_tb3
+      - ${MAPS_DIR:-../maps}:/root/maps
+      - robot_build:/root/turtlebot3_build
+      - robot_install:/root/turtlebot3_install
+      - robot_log:/root/turtlebot3_log
+
+volumes:
+  sim_build:
+  sim_install:
+  sim_log:
+  robot_build:
+  robot_install:
+  robot_log:
