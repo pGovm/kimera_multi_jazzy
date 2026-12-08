@@ -25,7 +25,7 @@ services:
     volumes:
       - /tmp/.X11-unix:/tmp/.X11-unix:rw
       - ../src/ROBOTIS_tb3:/root/turtlebot3_ws/src/ROBOTIS_tb3
-      - ../src/custom_TB3:/root/turtlebot3_ws/src/custom_tb3
+      - ../src/custom_tb3:/root/turtlebot3_ws/src/custom_tb3
       - ${MAPS_DIR:-../maps}:/root/maps
       - sim_build:/root/turtlebot3_ws/build
       - sim_install:/root/turtlebot3_ws/install
